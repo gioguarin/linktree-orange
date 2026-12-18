@@ -9,45 +9,32 @@ interface Toast {
   duration?: number;
 }
 
-interface ToastProps {
+function ToastItem({
+  toast,
+  onRemove,
+}: {
   toast: Toast;
   onRemove: (id: string) => void;
-}
-
-function ToastItem({ toast, onRemove }: ToastProps) {
+}) {
   useEffect(() => {
-    const timer = setTimeout(() => {
-      onRemove(toast.id);
-    }, toast.duration || 3000);
-
+    const timer = setTimeout(() => onRemove(toast.id), toast.duration || 2400);
     return () => clearTimeout(timer);
   }, [toast.id, toast.duration, onRemove]);
 
-  const getToastStyles = () => {
-    switch (toast.type) {
-      case 'success':
-        return 'bg-green-500 border-green-400';
-      case 'warning':
-        return 'bg-orange-500 border-orange-400';
-      case 'info':
-      default:
-        return 'bg-blue-500 border-blue-400';
-    }
-  };
+  const dotColor =
+    toast.type === 'success'
+      ? 'bg-emerald-500'
+      : toast.type === 'warning'
+        ? 'bg-amber-500'
+        : 'bg-[var(--accent)]';
 
   return (
     <div
-      className={`fixed top-4 right-4 z-50 p-4 rounded-lg border-2 text-white shadow-2xl transform transition-all duration-300 ease-out animate-in slide-in-from-right-2 ${getToastStyles()}`}
+      role="status"
+      className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] shadow-lg backdrop-blur-md animate-rise"
     >
-      <div className="flex items-center space-x-2">
-        <span className="text-sm font-medium">{toast.message}</span>
-        <button
-          onClick={() => onRemove(toast.id)}
-          className="ml-2 text-white/80 hover:text-white transition-colors"
-        >
-          ✕
-        </button>
-      </div>
+      <span className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />
+      <span>{toast.message}</span>
     </div>
   );
 }
@@ -56,42 +43,41 @@ export default function ToastContainer() {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
-    const handleToast = (event: CustomEvent<Toast>) => {
-      setToasts(prev => [...prev, event.detail]);
+    const handleToast = (event: Event) => {
+      const custom = event as CustomEvent<Toast>;
+      setToasts((prev) => [...prev.slice(-2), custom.detail]);
     };
 
-    window.addEventListener('show-toast', handleToast as EventListener);
-
-    return () => {
-      window.removeEventListener('show-toast', handleToast as EventListener);
-    };
+    window.addEventListener('show-toast', handleToast);
+    return () => window.removeEventListener('show-toast', handleToast);
   }, []);
 
   const removeToast = (id: string) => {
-    setToasts(prev => prev.filter(toast => toast.id !== id));
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  if (toasts.length === 0) return null;
+
   return (
-    <>
-      {toasts.map(toast => (
-        <ToastItem
-          key={toast.id}
-          toast={toast}
-          onRemove={removeToast}
-        />
+    <div className="pointer-events-none fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2">
+      {toasts.map((toast) => (
+        <ToastItem key={toast.id} toast={toast} onRemove={removeToast} />
       ))}
-    </>
+    </div>
   );
 }
 
-export const showToast = (message: string, type: 'success' | 'info' | 'warning' = 'info', duration = 3000) => {
+export const showToast = (
+  message: string,
+  type: 'success' | 'info' | 'warning' = 'info',
+  duration = 2400
+) => {
+  if (typeof window === 'undefined') return;
   const toast: Toast = {
-    id: Date.now().toString(),
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     message,
     type,
     duration,
   };
-
-  const event = new CustomEvent('show-toast', { detail: toast });
-  window.dispatchEvent(event);
+  window.dispatchEvent(new CustomEvent('show-toast', { detail: toast }));
 };

@@ -3,120 +3,99 @@ const cors = require('cors');
 const redis = require('redis');
 
 const app = express();
-const PORT = process.env.PORT || 3002;
+const PORT = Number(process.env.PORT) || 3003;
+const HASH_KEY = 'gioguarin:clicks';
+const VALID_KEY = /^[a-z0-9_-]{1,64}$/i;
 
-// In-memory fallback storage
 const memoryStore = new Map();
-
-// Redis client setup
-let redisClient;
+let redisClient = null;
 let useRedis = false;
 
-try {
-  redisClient = redis.createClient({
-    url: process.env.REDIS_URL || 'redis://localhost:6379'
-  });
+async function initRedis() {
+  if (!process.env.REDIS_URL) {
+    console.log('No REDIS_URL configured; using in-memory click storage');
+    return;
+  }
 
-  redisClient.on('error', (err) => {
-    console.error('Redis Client Error, falling back to memory:', err.message);
-    useRedis = false;
-  });
-
-  redisClient.connect().then(() => {
+  try {
+    redisClient = redis.createClient({ url: process.env.REDIS_URL });
+    redisClient.on('error', (err) => {
+      console.error('Redis error, falling back to memory:', err.message);
+      useRedis = false;
+    });
+    await redisClient.connect();
     useRedis = true;
     console.log('Connected to Redis');
-  }).catch(() => {
+  } catch (err) {
+    console.warn('Redis unavailable, using in-memory storage:', err.message);
     useRedis = false;
-    console.log('Using in-memory storage');
-  });
-} catch (error) {
-  console.log('Redis not available, using in-memory storage');
-  useRedis = false;
+  }
 }
 
-app.use(cors());
-app.use(express.json());
+app.use(
+  cors({
+    origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : '*',
+  })
+);
+app.use(express.json({ limit: '4kb' }));
 
-// Get click counts
+app.get('/health', (_req, res) => {
+  res.json({ ok: true, storage: useRedis ? 'redis' : 'memory' });
+});
+
 app.get('/api/clicks', async (req, res) => {
   try {
-    const { link } = req.query;
+    const link = typeof req.query.link === 'string' ? req.query.link : null;
+    if (link && !VALID_KEY.test(link)) {
+      return res.status(400).json({ error: 'Invalid link key' });
+    }
 
     if (useRedis && redisClient) {
       if (link) {
-        const count = await redisClient.get(`clicks:${link}`) || '0';
-        res.json({ [link]: parseInt(count) });
-      } else {
-        // Get all click counts
-        const keys = await redisClient.keys('clicks:*');
-        const counts = {};
-
-        for (const key of keys) {
-          const linkName = key.replace('clicks:', '');
-          const count = await redisClient.get(key) || '0';
-          counts[linkName] = parseInt(count);
-        }
-
-        res.json(counts);
+        const raw = (await redisClient.hGet(HASH_KEY, link)) || '0';
+        return res.json({ [link]: Number.parseInt(raw, 10) || 0 });
       }
-    } else {
-      // Use in-memory storage
-      if (link) {
-        const count = memoryStore.get(`clicks:${link}`) || 0;
-        res.json({ [link]: count });
-      } else {
-        const counts = {};
-        for (const [key, value] of memoryStore.entries()) {
-          if (key.startsWith('clicks:')) {
-            const linkName = key.replace('clicks:', '');
-            counts[linkName] = value;
-          }
-        }
-        res.json(counts);
+      const all = await redisClient.hGetAll(HASH_KEY);
+      const counts = {};
+      for (const [k, v] of Object.entries(all)) {
+        counts[k] = Number.parseInt(v, 10) || 0;
       }
+      return res.json(counts);
     }
+
+    if (link) {
+      return res.json({ [link]: memoryStore.get(link) || 0 });
+    }
+    return res.json(Object.fromEntries(memoryStore.entries()));
   } catch (error) {
     console.error('Error fetching clicks:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-// Record a click
 app.post('/api/clicks', async (req, res) => {
   try {
-    const { link } = req.body;
-
-    if (!link) {
-      return res.status(400).json({ error: 'Link parameter required' });
+    const link = typeof req.body?.link === 'string' ? req.body.link.trim() : '';
+    if (!VALID_KEY.test(link)) {
+      return res.status(400).json({ error: 'Valid link key required' });
     }
 
     if (useRedis && redisClient) {
-      const key = `clicks:${link}`;
-      const newCount = await redisClient.incr(key);
-
-      res.json({
-        [link]: newCount,
-        message: 'Click recorded'
-      });
-    } else {
-      // Use in-memory storage
-      const key = `clicks:${link}`;
-      const currentCount = memoryStore.get(key) || 0;
-      const newCount = currentCount + 1;
-      memoryStore.set(key, newCount);
-
-      res.json({
-        [link]: newCount,
-        message: 'Click recorded'
-      });
+      const nextCount = await redisClient.hIncrBy(HASH_KEY, link, 1);
+      return res.json({ [link]: nextCount, message: 'Click recorded' });
     }
+
+    const nextCount = (memoryStore.get(link) || 0) + 1;
+    memoryStore.set(link, nextCount);
+    return res.json({ [link]: nextCount, message: 'Click recorded' });
   } catch (error) {
     console.error('Error recording click:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    return res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`API server running on port ${PORT}`);
-  console.log(`Using ${useRedis ? 'Redis' : 'in-memory'} storage`);
+initRedis().finally(() => {
+  app.listen(PORT, () => {
+    console.log(`Click API listening on port ${PORT} (${useRedis ? 'redis' : 'memory'})`);
+  });
 });

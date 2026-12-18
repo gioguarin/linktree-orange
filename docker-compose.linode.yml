@@ -1,0 +1,35 @@
+services:
+  web:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+  api:
+    image: node:22-alpine
+    working_dir: /app
+    volumes:
+      - ./api-server:/app
+    command: sh -c "npm ci --omit=dev && node server.js"
+    environment:
+      PORT: 3003
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGIN: https://gioguar.in,https://www.gioguar.in
+    depends_on:
+      - redis
+    ports:
+      - "127.0.0.1:3003:3003"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+volumes:
+  redis_data:

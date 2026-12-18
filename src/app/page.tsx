@@ -1,5 +1,9 @@
-import Linktree from '@/components/Linktree';
+import LinkHub from '@/components/LinkHub';
+import ComingSoon from '@/components/ComingSoon';
 
 export default function Home() {
-  return <Linktree />;
+  if (process.env.NEXT_PUBLIC_SITE_MODE === 'coming-soon') {
+    return <ComingSoon />;
+  }
+  return <LinkHub />;
 }
