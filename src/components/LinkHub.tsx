@@ -6,7 +6,6 @@ import {
   USER_CONFIG,
   FEATURED_LINKS,
   SOCIAL_LINKS,
-  ALL_LINKS,
   NETWORK_DOMAINS,
   SPOTIFY_PLAYLISTS,
   type LinkItem,
@@ -222,22 +221,18 @@ export default function LinkHub() {
       }
       if (key === 'c') {
         handleCopyShare();
-        return;
-      }
-
-      const num = Number.parseInt(key, 10);
-      if (num >= 1 && num <= ALL_LINKS.length) {
-        const target = ALL_LINKS[num - 1];
-        recordClick(target);
-        window.open(target.url, '_blank', 'noopener,noreferrer');
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [toggleTheme, handleCopyShare, recordClick]);
+  }, [toggleTheme, handleCopyShare]);
 
   const totalClicks = Object.values(clickCounts).reduce((sum, n) => sum + (Number(n) || 0), 0);
+  const maxFeaturedClicks = Math.max(
+    0,
+    ...FEATURED_LINKS.map((link) => clickCounts[link.key] || 0),
+  );
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-transparent text-[var(--text-primary)]">
@@ -345,13 +340,14 @@ export default function LinkHub() {
               Primary Hubs
             </h2>
             <span className="font-mono text-[11px] text-[var(--text-muted)]">
-              01 — 0{FEATURED_LINKS.length}
+              {FEATURED_LINKS.length} hubs
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {FEATURED_LINKS.map((link, idx) => {
+            {FEATURED_LINKS.map((link) => {
               const count = clickCounts[link.key] || 0;
+              const isPopular = count > 0 && count === maxFeaturedClicks && count >= 5;
               return (
                 <a
                   key={link.key}
@@ -380,14 +376,21 @@ export default function LinkHub() {
                     <div className="text-sm font-semibold text-[var(--text-primary)]">
                       {link.name}
                     </div>
-                    <div className="mt-0.5 flex items-center justify-between gap-2">
-                      <span className="truncate font-mono text-xs text-[var(--text-secondary)]">
-                        {link.subtitle}
-                      </span>
-                      <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)]">
-                        {count > 0 ? `${count.toLocaleString()}↗` : `⌘${idx + 1}`.replace('⌘', '')}
-                      </span>
+                    <div className="mt-0.5 truncate font-mono text-xs text-[var(--text-secondary)]">
+                      {link.subtitle}
                     </div>
+                    {count > 0 && (
+                      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+                        <span className="inline-flex items-center rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                          {count.toLocaleString()} {count === 1 ? 'click' : 'clicks'}
+                        </span>
+                        {isPopular && (
+                          <span className="rounded-md border border-[var(--border-accent)] bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-ink)]">
+                            Popular
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </a>
               );
@@ -406,13 +409,12 @@ export default function LinkHub() {
               Projects &amp; Channels
             </h2>
             <span className="font-mono text-[11px] text-[var(--text-muted)]">
-              {ALL_LINKS.length} links
+              {SOCIAL_LINKS.length} links
             </span>
           </div>
 
           <div className="flex flex-col gap-2.5">
-            {SOCIAL_LINKS.map((link, index) => {
-              const shortcutNum = FEATURED_LINKS.length + index + 1;
+            {SOCIAL_LINKS.map((link) => {
               const count = clickCounts[link.key] || 0;
               return (
                 <a
@@ -445,15 +447,12 @@ export default function LinkHub() {
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-3">
+                  <div className="flex shrink-0 items-center gap-2.5">
                     {count > 0 && (
-                      <span className="rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                        {count.toLocaleString()}
+                      <span className="whitespace-nowrap rounded-md bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                        {count.toLocaleString()} {count === 1 ? 'click' : 'clicks'}
                       </span>
                     )}
-                    <kbd className="hidden h-5 w-5 items-center justify-center rounded border border-[var(--border-subtle)] font-mono text-[10px] text-[var(--text-muted)] sm:inline-flex">
-                      {shortcutNum}
-                    </kbd>
                     <ArrowUpRightIcon className="h-4 w-4 text-[var(--text-muted)] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--accent)]" />
                   </div>
                 </a>
@@ -613,7 +612,6 @@ export default function LinkHub() {
           </div>
 
           <div className="hidden sm:block">
-            Keys <span className="text-[var(--text-secondary)]">1–{ALL_LINKS.length}</span> open ·{' '}
             <span className="text-[var(--text-secondary)]">T</span> theme ·{' '}
             <span className="text-[var(--text-secondary)]">C</span> copy
           </div>
